@@ -1,0 +1,557 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Agnestics — Real-Time Face Ratio & Glow-Up Scanner</title>
+  <style>
+    :root {
+      --bg: #070b14;
+      --surface: #0f1626;
+      --surface-soft: #151f34;
+      --border: #1e2d4a;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #3b82f6;
+      --accent-bright: #60a5fa;
+      --accent-glow: rgba(59, 130, 246, 0.3);
+      --warn: #f59e0b;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { background: var(--bg); color: var(--text); min-height: 100vh; display: flex; flex-direction: column; align-items: center; padding: 16px; }
+    .container { width: 100%; max-width: 480px; display: flex; flex-direction: column; gap: 14px; }
+    
+    header { display: flex; justify-content: space-between; align-items: center; padding: 6px 2px; }
+    .logo { font-size: 1.45rem; font-weight: 800; letter-spacing: -0.03em; color: #fff; }
+    .logo span { color: var(--accent); }
+    .badge { font-size: 0.68rem; padding: 4px 10px; border-radius: 999px; background: rgba(59, 130, 246, 0.14); color: var(--accent-bright); border: 1px solid rgba(59, 130, 246, 0.35); font-weight: 700; letter-spacing: 0.04em; }
+    
+    /* TikTok In-App Browser Warning */
+    #tiktok-guard { display: none; background: #451a03; border: 1px solid var(--warn); color: #fef3c7; padding: 12px; border-radius: 12px; font-size: 0.85rem; line-height: 1.4; }
+    #tiktok-guard strong { color: #fff; display: block; margin-bottom: 4px; }
+
+    /* Ad Slot Styling */
+    .ad-slot { width: 100%; min-height: 64px; background: var(--surface); border: 1px dashed var(--border); border-radius: 12px; display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.08em; overflow: hidden; }
+
+    /* Scanner Viewport */
+    .scanner-box { position: relative; width: 100%; aspect-ratio: 3/4; background: #03060c; border-radius: 18px; overflow: hidden; border: 1px solid var(--border); box-shadow: 0 12px 35px rgba(0,0,0,0.65); }
+    video, canvas#overlay { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); }
+    .hud-status { position: absolute; top: 12px; left: 12px; right: 12px; display: flex; justify-content: space-between; align-items: center; z-index: 10; pointer-events: none; }
+    .status-pill { background: rgba(7, 11, 20, 0.82); backdrop-filter: blur(8px); padding: 6px 12px; border-radius: 999px; font-size: 0.76rem; font-weight: 600; border: 1px solid var(--border); display: flex; align-items: center; gap: 6px; color: #e2e8f0; }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--warn); }
+    .dot.ready { background: var(--accent); box-shadow: 0 0 8px var(--accent); }
+
+    .btn { width: 100%; padding: 15px; border-radius: 12px; border: none; font-size: 0.98rem; font-weight: 700; cursor: pointer; transition: 0.15s; letter-spacing: 0.01em; }
+    .btn-primary { background: var(--accent); color: #ffffff; box-shadow: 0 4px 20px var(--accent-glow); }
+    .btn-primary:hover:not(:disabled) { background: #2563eb; }
+    .btn-primary:disabled { background: var(--surface-soft); color: #64748b; box-shadow: none; cursor: not-allowed; border: 1px solid var(--border); }
+    .btn-secondary { background: var(--surface-soft); color: var(--text); border: 1px solid var(--border); }
+
+    /* Results Panel */
+    #results { display: none; flex-direction: column; gap: 14px; background: var(--surface); border: 1px solid var(--border); border-radius: 18px; padding: 18px; }
+    .score-hero { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-bottom: 14px; border-bottom: 1px solid var(--border); }
+    .score-text-wrap { text-align: left; }
+    .score-label { font-size: 0.72rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.08em; font-weight: 600; }
+    .score-num { font-size: 2.8rem; font-weight: 900; color: var(--accent-bright); line-height: 1.05; margin: 4px 0; }
+    .score-tier { font-size: 0.92rem; font-weight: 700; color: #fff; }
+    .user-thumb { width: 84px; height: 84px; border-radius: 50%; object-fit: cover; border: 3px solid var(--accent); box-shadow: 0 0 18px var(--accent-glow); flex-shrink: 0; background: #03060c; }
+    
+    .metric-row { display: flex; flex-direction: column; gap: 5px; background: var(--surface-soft); padding: 11px 12px; border-radius: 12px; border: 1px solid rgba(30, 45, 74, 0.7); }
+    .metric-head { display: flex; justify-content: space-between; font-size: 0.88rem; font-weight: 700; }
+    .metric-head span:last-child { color: var(--accent-bright); }
+    .bar-bg { width: 100%; height: 7px; background: #090e1a; border-radius: 999px; overflow: hidden; }
+    .bar-fill { height: 100%; background: linear-gradient(90deg, #2563eb, #60a5fa); border-radius: 999px; transition: width 0.5s ease; }
+    .metric-sub { font-size: 0.76rem; color: var(--muted); line-height: 1.35; }
+
+    /* Looksmaxxing Tip Box */
+    .tip-card { background: rgba(59, 130, 246, 0.1); border: 1px solid rgba(59, 130, 246, 0.35); border-radius: 12px; padding: 13px; display: flex; flex-direction: column; gap: 5px; }
+    .tip-title { font-size: 0.78rem; font-weight: 800; color: var(--accent-bright); text-transform: uppercase; letter-spacing: 0.06em; }
+    .tip-body { font-size: 0.83rem; color: #e2e8f0; line-height: 1.45; }
+
+    /* 1-by-1 Simple Guide */
+    .info-section { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 16px; display: flex; flex-direction: column; gap: 10px; }
+    .info-section h3 { color: #fff; font-size: 0.95rem; font-weight: 800; }
+    .guide-item { background: var(--surface-soft); border: 1px solid rgba(30, 45, 74, 0.7); border-radius: 10px; padding: 10px 12px; }
+    .guide-item strong { display: block; font-size: 0.83rem; color: var(--accent-bright); margin-bottom: 2px; }
+    .guide-item p { font-size: 0.78rem; color: var(--muted); line-height: 1.4; }
+
+    footer { text-align: center; font-size: 0.72rem; color: #64748b; margin-top: 4px; padding-bottom: 20px; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div class="logo">Agnes<span>tics</span></div>
+      <div class="badge">AI FACE RATIO SCAN</div>
+    </header>
+
+    <div id="tiktok-guard">
+      <strong>⚠️ Open in Chrome or Safari</strong>
+      TikTok blocks your camera inside this app. Tap the <b>•••</b> icon at the top right and choose <b>"Open in Browser"</b> to scan your face.
+    </div>
+
+    <div class="scanner-box" id="scanner-box">
+      <video id="webcam" autoplay playsinline muted></video>
+      <canvas id="overlay"></canvas>
+      <div class="hud-status">
+        <div class="status-pill"><div class="dot" id="status-dot"></div><span id="status-text">Starting AI...</span></div>
+        <div class="status-pill" id="pose-pill">Center Face</div>
+      </div>
+    </div>
+
+    <button class="btn btn-primary" id="scan-btn" disabled>LOADING CAMERA...</button>
+
+    <!-- RESULTS SECTION -->
+    <div id="results">
+      <div class="score-hero">
+        <div class="score-text-wrap">
+          <div class="score-label">Overall Face Score</div>
+          <div class="score-num" id="total-score">0.0</div>
+          <div class="score-tier" id="tier-title">—</div>
+        </div>
+        <img id="result-photo" class="user-thumb" alt="Your Scan" />
+      </div>
+
+      <div id="metrics-list" style="display:flex; flex-direction:column; gap:10px;"></div>
+
+      <!-- Looksmaxxing Tip Box (Below Status / Above Download) -->
+      <div class="tip-card">
+        <div class="tip-title" id="tip-heading">⚡ Glow-Up Focus Tip</div>
+        <div class="tip-body" id="tip-text">Loading tip...</div>
+      </div>
+
+      <button class="btn btn-primary" id="download-btn">Download Story Card</button>
+      <button class="btn btn-secondary" id="reset-btn">Try Again</button>
+
+      <!-- ADS IN RESULTS: Placed at the bottom below Try Again -->
+      <div class="ad-slot" id="ad-results-bottom">Advertisement Slot (Results Bottom)</div>
+    </div>
+
+    <!-- 1-BY-1 SIMPLE EXPLANATION -->
+    <div class="info-section" id="guide-section">
+      <h3>How Agnestics Scores Your Face (1-by-1)</h3>
+      <div class="guide-item">
+        <strong>1. Face Symmetry (25 pts)</strong>
+        <p>Checks if the left and right sides of your eyes, cheeks, and jaw match evenly.</p>
+      </div>
+      <div class="guide-item">
+        <strong>2. Face Compactness (20 pts)</strong>
+        <p>Compares how wide your cheekbones are versus the height of your mid-face.</p>
+      </div>
+      <div class="guide-item">
+        <strong>3. Eye Tilt / Canthal Tilt (20 pts)</strong>
+        <p>Measures if the outer corners of your eyes angle slightly upward ("hunter eyes").</p>
+      </div>
+      <div class="guide-item">
+        <strong>4. Top-to-Bottom Balance (20 pts)</strong>
+        <p>Checks if your nose area and your lower jaw/chin area are equal in length.</p>
+      </div>
+      <div class="guide-item">
+        <strong>5. Jawline Width (15 pts)</strong>
+        <p>Compares the width of your lower jaw corners to your cheekbones for a sharp V-shape.</p>
+      </div>
+    </div>
+
+    <!-- ADS IN MAIN: Placed at the bottom of the main screen -->
+    <div class="ad-slot" id="ad-main-bottom">Advertisement Slot (Main Bottom)</div>
+
+    <footer>
+      100% Private • Your photo stays on your phone and is never uploaded.
+    </footer>
+  </div>
+
+  <canvas id="share-canvas" width="1080" height="1920" style="display:none;"></canvas>
+
+  <script type="module">
+    import { FaceLandmarker, FilesetResolver } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14";
+
+    // TikTok Browser Guard
+    const ua = navigator.userAgent || "";
+    if (/BytedanceWebview|Musical_ly|TikTok/i.test(ua)) {
+      document.getElementById("tiktok-guard").style.display = "block";
+    }
+
+    const video = document.getElementById("webcam");
+    const canvas = document.getElementById("overlay");
+    const ctx = canvas.getContext("2d");
+    const scanBtn = document.getElementById("scan-btn");
+    const statusDot = document.getElementById("status-dot");
+    const statusText = document.getElementById("status-text");
+    const posePill = document.getElementById("pose-pill");
+    const resultsDiv = document.getElementById("results");
+    const guideSection = document.getElementById("guide-section");
+    const mainAd = document.getElementById("ad-main-bottom");
+
+    let faceLandmarker;
+    let latestLandmarks = null;
+    let isAligned = false;
+    let lastReport = null;
+    let capturedDataUrl = null;
+
+    async function init() {
+      try {
+        const vision = await FilesetResolver.forVisionTasks(
+          "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm"
+        );
+        faceLandmarker = await FaceLandmarker.createFromOptions(vision, {
+          baseOptions: {
+            modelAssetPath: "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task",
+            delegate: "GPU"
+          },
+          runningMode: "VIDEO",
+          numFaces: 1
+        });
+        startCamera();
+      } catch (err) {
+        statusText.textContent = "AI Load Error";
+      }
+    }
+
+    async function startCamera() {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: "user", width: { ideal: 720 }, height: { ideal: 960 } },
+          audio: false
+        });
+        video.srcObject = stream;
+        video.onloadedmetadata = () => {
+          canvas.width = video.videoWidth;
+          canvas.height = video.videoHeight;
+          statusDot.classList.add("ready");
+          statusText.textContent = "Camera Ready";
+          predictLoop();
+        };
+      } catch (err) {
+        statusText.textContent = "Camera Blocked";
+        scanBtn.textContent = "ALLOW CAMERA ACCESS";
+      }
+    }
+
+    const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+
+    function predictLoop() {
+      if (video.readyState >= 2) {
+        const res = faceLandmarker.detectForVideo(video, performance.now());
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+        const cx = canvas.width / 2, cy = canvas.height / 2;
+        ctx.strokeStyle = isAligned ? "rgba(59, 130, 246, 0.9)" : "rgba(255, 255, 255, 0.3)";
+        ctx.lineWidth = 3;
+        ctx.setLineDash([10, 8]);
+        ctx.beginPath();
+        ctx.ellipse(cx, cy, canvas.width * 0.30, canvas.height * 0.34, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        if (res.faceLandmarks && res.faceLandmarks.length > 0) {
+          const lm = res.faceLandmarks[0];
+          latestLandmarks = lm;
+
+          const keyPts = [1, 33, 133, 362, 263, 234, 454, 172, 397, 152, 168];
+          ctx.fillStyle = "#60a5fa";
+          for (const idx of keyPts) {
+            ctx.beginPath();
+            ctx.arc(lm[idx].x * canvas.width, lm[idx].y * canvas.height, 4, 0, Math.PI * 2);
+            ctx.fill();
+          }
+
+          const nose = lm[1];
+          const dLeft = dist(nose, lm[234]);
+          const dRight = dist(nose, lm[454]);
+          const yawRatio = Math.min(dLeft, dRight) / Math.max(dLeft, dRight);
+          const rollDeg = Math.abs(Math.atan2(lm[263].y - lm[33].y, lm[263].x - lm[33].x) * 180 / Math.PI);
+          const centered = Math.abs(nose.x - 0.5) < 0.12 && Math.abs(nose.y - 0.5) < 0.14;
+
+          if (centered && yawRatio > 0.82 && rollDeg < 6) {
+            isAligned = true;
+            posePill.textContent = "LOCKED ✓";
+            posePill.style.color = "#60a5fa";
+            scanBtn.disabled = false;
+            scanBtn.textContent = "SCAN MY FACE SCORE";
+          } else {
+            isAligned = false;
+            posePill.style.color = "#f59e0b";
+            posePill.textContent = !centered ? "Move to Center" : (yawRatio <= 0.82 ? "Look Straight" : "Keep Head Level");
+            scanBtn.disabled = true;
+            scanBtn.textContent = "FIT FACE INSIDE OVAL";
+          }
+        } else {
+          latestLandmarks = null;
+          isAligned = false;
+          posePill.textContent = "No Face";
+          scanBtn.disabled = true;
+          scanBtn.textContent = "POSITION FACE IN FRAME";
+        }
+      }
+      requestAnimationFrame(predictLoop);
+    }
+
+    function captureUserPortrait() {
+      const temp = document.createElement("canvas");
+      const size = Math.min(video.videoWidth, video.videoHeight);
+      temp.width = 400;
+      temp.height = 400;
+      const tctx = temp.getContext("2d");
+      tctx.translate(400, 0);
+      tctx.scale(-1, 1);
+      const sx = (video.videoWidth - size) / 2;
+      const sy = (video.videoHeight - size) / 2;
+      tctx.drawImage(video, sx, sy, size, size, 0, 0, 400, 400);
+      return temp.toDataURL("image/jpeg", 0.9);
+    }
+
+    function calculateMetrics(lm) {
+      const midX = (lm[168].x + lm[1].x + lm[152].x) / 3;
+
+      // 1. Face Symmetry (25 pts)
+      const pairs = [[33, 263], [133, 362], [234, 454], [172, 397]];
+      let symDiffSum = 0;
+      const faceWidth = dist(lm[234], lm[454]);
+      for (const [l, r] of pairs) {
+        const dl = Math.abs(lm[l].x - midX);
+        const dr = Math.abs(lm[r].x - midX);
+        symDiffSum += Math.abs(dl - dr) / faceWidth;
+      }
+      const symPct = Math.max(70, Math.min(99.8, 100 - (symDiffSum / pairs.length) * 180));
+      const symPts = Math.max(0, Math.min(25, 25 - (100 - symPct) * 1.4));
+
+      // 2. Face Compactness / fWHR (20 pts)
+      const upperHeight = dist(lm[168], lm[13]);
+      const fwhr = faceWidth / upperHeight;
+      const fwhrPts = Math.max(5, Math.min(20, 20 - Math.abs(fwhr - 1.90) * 28));
+
+      // 3. Eye Tilt (20 pts)
+      const leftAngle = Math.atan2(lm[133].y - lm[33].y, Math.abs(lm[33].x - lm[133].x)) * (180 / Math.PI);
+      const rightAngle = Math.atan2(lm[362].y - lm[263].y, Math.abs(lm[263].x - lm[362].x)) * (180 / Math.PI);
+      const canthalDeg = (leftAngle + rightAngle) / 2;
+      const canthalPts = Math.max(6, Math.min(20, 20 - Math.abs(canthalDeg - 4.0) * 1.6));
+
+      // 4. Top-to-Bottom Balance (20 pts)
+      const midThird = dist(lm[168], lm[2]);
+      const lowerThird = dist(lm[2], lm[152]);
+      const thirdRatio = midThird / lowerThird;
+      const thirdPts = Math.max(5, Math.min(20, 20 - Math.abs(thirdRatio - 1.0) * 35));
+
+      // 5. Jawline Width (15 pts)
+      const jawWidth = dist(lm[172], lm[397]);
+      const jawRatio = jawWidth / faceWidth;
+      const jawPts = Math.max(4, Math.min(15, 15 - Math.abs(jawRatio - 0.80) * 45));
+
+      const total = symPts + fwhrPts + canthalPts + thirdPts + jawPts;
+      let tier = "Solid Potential — Room to Glow Up";
+      if (total >= 88) tier = "Top 2% Model-Tier Proportions";
+      else if (total >= 78) tier = "Sharp & High-Appeal Structure";
+      else if (total >= 68) tier = "Balanced & Above-Average Face";
+
+      const items = [
+        {
+          key: "sym",
+          name: "Face Symmetry",
+          pts: symPts,
+          max: 25,
+          pctScore: symPts / 25,
+          detail: `${symPct.toFixed(0)}% match — Both sides of your face line up ${symPct >= 93 ? "very evenly" : "fairly well"}.`,
+          tip: "Sleep on your back instead of one side, chew food evenly on both sides of your mouth, and keep your neck straight when looking at your phone."
+        },
+        {
+          key: "fwhr",
+          name: "Cheekbone Compactness",
+          pts: fwhrPts,
+          max: 20,
+          pctScore: fwhrPts / 20,
+          detail: `${fwhr >= 1.75 ? "Strong wide cheekbone frame" : "Slender vertical face shape"} (${fwhr.toFixed(2)} ratio).`,
+          tip: "De-bloat your face to make cheekbones pop: drink 2.5–3L of water daily, cut back on salty junk food at night, and get 7–8 hours of deep sleep."
+        },
+        {
+          key: "tilt",
+          name: "Eye Tilt (Canthal Tilt)",
+          pts: canthalPts,
+          max: 20,
+          pctScore: canthalPts / 20,
+          detail: `${canthalDeg >= 1 ? "Upward hunter-eye angle" : canthalDeg >= -1 ? "Clean neutral eye angle" : "Soft downward eye angle"} (${canthalDeg >= 0 ? "+" : ""}${canthalDeg.toFixed(1)}°).`,
+          tip: "Reduce dark circles and puffy under-eyes using a cold spoon or ice cube in the morning, caffeine eye serum, and zero screen time 30 minutes before bed."
+        },
+        {
+          key: "thirds",
+          name: "Mid-to-Lower Face Balance",
+          pts: thirdPts,
+          max: 20,
+          pctScore: thirdPts / 20,
+          detail: `${Math.abs(thirdRatio - 1) <= 0.15 ? "Well-balanced nose and chin spacing" : "Slight height difference between nose and chin"} (${thirdRatio.toFixed(2)}x).`,
+          tip: "Pick a hairstyle that balances your proportions—add volume on top if your lower face is strong, or textured fringe if you want a more compact look."
+        },
+        {
+          key: "jaw",
+          name: "Jawline Sharpness",
+          pts: jawPts,
+          max: 15,
+          pctScore: jawPts / 15,
+          detail: `${jawRatio >= 0.75 ? "Well-defined jaw corners" : "Tapered V-line jaw"} (${Math.round(jawRatio * 100)}% of cheekbone width).`,
+          tip: "Keep proper tongue posture (rest your full tongue flat on the roof of your mouth), breathe through your nose, and lower excess body fat for a sharper jawline."
+        }
+      ];
+
+      // Pick lowest percentage metric for personalized looksmaxxing tip
+      const weakest = [...items].sort((a, b) => a.pctScore - b.pctScore)[0];
+
+      return { total: total.toFixed(1), tier, items, weakest };
+    }
+
+    scanBtn.addEventListener("click", () => {
+      if (!latestLandmarks) return;
+      capturedDataUrl = captureUserPortrait();
+      lastReport = calculateMetrics(latestLandmarks);
+
+      document.getElementById("total-score").textContent = `${lastReport.total} / 100`;
+      document.getElementById("tier-title").textContent = lastReport.tier;
+      document.getElementById("result-photo").src = capturedDataUrl;
+
+      const list = document.getElementById("metrics-list");
+      list.innerHTML = "";
+      for (const item of lastReport.items) {
+        const pct = (item.pts / item.max) * 100;
+        list.innerHTML += `
+          <div class="metric-row">
+            <div class="metric-head"><span>${item.name}</span><span>${item.pts.toFixed(1)} / ${item.max}</span></div>
+            <div class="bar-bg"><div class="bar-fill" style="width:${pct}%"></div></div>
+            <div class="metric-sub">${item.detail}</div>
+          </div>
+        `;
+      }
+
+      document.getElementById("tip-heading").textContent = `⚡ Glow-Up Tip: Boost Your ${lastReport.weakest.name}`;
+      document.getElementById("tip-text").textContent = lastReport.weakest.tip;
+
+      document.getElementById("scanner-box").style.display = "none";
+      scanBtn.style.display = "none";
+      guideSection.style.display = "none";
+      mainAd.style.display = "none";
+      resultsDiv.style.display = "flex";
+    });
+
+    document.getElementById("reset-btn").addEventListener("click", () => {
+      resultsDiv.style.display = "none";
+      document.getElementById("scanner-box").style.display = "block";
+      scanBtn.style.display = "block";
+      guideSection.style.display = "flex";
+      mainAd.style.display = "flex";
+    });
+
+    // Generate 9:16 Shareable Story Card WITH User Photo
+    document.getElementById("download-btn").addEventListener("click", () => {
+      if (!lastReport) return;
+      const sc = document.getElementById("share-canvas");
+      const sctx = sc.getContext("2d");
+
+      // Clean dark navy background
+      sctx.fillStyle = "#070b14";
+      sctx.fillRect(0, 0, 1080, 1920);
+
+      // Electric blue outer border
+      sctx.strokeStyle = "#3b82f6";
+      sctx.lineWidth = 8;
+      sctx.strokeRect(48, 48, 984, 1824);
+
+      // Header branding
+      sctx.fillStyle = "#60a5fa";
+      sctx.font = "bold 46px sans-serif";
+      sctx.fillText("AGNESTICS FACE SCAN", 105, 160);
+
+      sctx.fillStyle = "#94a3b8";
+      sctx.font = "bold 32px sans-serif";
+      sctx.fillText("OVERALL FACE SCORE", 105, 290);
+
+      sctx.fillStyle = "#ffffff";
+      sctx.font = "900 165px sans-serif";
+      sctx.fillText(`${lastReport.total}`, 105, 455);
+
+      sctx.fillStyle = "#60a5fa";
+      sctx.font = "bold 38px sans-serif";
+      sctx.fillText(lastReport.tier.toUpperCase(), 105, 535);
+
+      const drawRestAndSave = () => {
+        let y = 685;
+        for (const item of lastReport.items) {
+          sctx.fillStyle = "#f8fafc";
+          sctx.font = "bold 38px sans-serif";
+          sctx.fillText(item.name, 105, y);
+
+          sctx.fillStyle = "#60a5fa";
+          sctx.fillText(`${item.pts.toFixed(1)} / ${item.max}`, 795, y);
+
+          sctx.fillStyle = "#151f34";
+          sctx.fillRect(105, y + 22, 870, 22);
+          sctx.fillStyle = "#3b82f6";
+          sctx.fillRect(105, y + 22, 870 * (item.pts / item.max), 22);
+
+          sctx.fillStyle = "#94a3b8";
+          sctx.font = "27px sans-serif";
+          const shortDetail = item.detail.length > 58 ? item.detail.slice(0, 55) + "..." : item.detail;
+          sctx.fillText(shortDetail, 105, y + 82);
+          y += 172;
+        }
+
+        // Glow-Up Tip Box on Card
+        sctx.fillStyle = "#0f1626";
+        sctx.fillRect(105, 1555, 870, 155);
+        sctx.strokeStyle = "#3b82f6";
+        sctx.lineWidth = 3;
+        sctx.strokeRect(105, 1555, 870, 155);
+
+        sctx.fillStyle = "#60a5fa";
+        sctx.font = "bold 28px sans-serif";
+        sctx.fillText(`GLOW-UP FOCUS: ${lastReport.weakest.name.toUpperCase()}`, 135, 1605);
+
+        sctx.fillStyle = "#e2e8f0";
+        sctx.font = "26px sans-serif";
+        const tipWords = lastReport.weakest.tip.split(" ");
+        let line1 = "", line2 = "";
+        for (const w of tipWords) {
+          if ((line1 + w).length < 56) line1 += w + " ";
+          else if ((line2 + w).length < 56) line2 += w + " ";
+        }
+        sctx.fillText(line1.trim(), 135, 1650);
+        sctx.fillText(line2.trim() + (line2.length >= 52 ? "..." : ""), 135, 1688);
+
+        sctx.fillStyle = "#64748b";
+        sctx.font = "32px sans-serif";
+        sctx.fillText("Scan your face free on Agnestics", 105, 1805);
+
+        const link = document.createElement("a");
+        link.download = `Agnestics-${lastReport.total}.png`;
+        link.href = sc.toDataURL("image/png");
+        link.click();
+      };
+
+      if (capturedDataUrl) {
+        const img = new Image();
+        img.onload = () => {
+          // Draw circular user photo in top-right corner (where circled in reference)
+          const px = 835, py = 325, radius = 135;
+          sctx.save();
+          sctx.beginPath();
+          sctx.arc(px, py, radius, 0, Math.PI * 2);
+          sctx.closePath();
+          sctx.clip();
+          sctx.drawImage(img, px - radius, py - radius, radius * 2, radius * 2);
+          sctx.restore();
+
+          // Blue ring around portrait
+          sctx.strokeStyle = "#3b82f6";
+          sctx.lineWidth = 8;
+          sctx.beginPath();
+          sctx.arc(px, py, radius, 0, Math.PI * 2);
+          sctx.stroke();
+
+          drawRestAndSave();
+        };
+        img.src = capturedDataUrl;
+      } else {
+        drawRestAndSave();
+      }
+    });
+
+    init();
+  </script>
+</body>
+</html>
